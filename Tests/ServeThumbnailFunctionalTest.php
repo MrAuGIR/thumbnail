@@ -2,6 +2,7 @@
 
 namespace MrAuGir\Thumbnail\Tests;
 
+use MrAuGir\Thumbnail\Security\ServeUrlSigner;
 use MrAuGir\Thumbnail\Tests\Kernel\ThumbnailTestKernel;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
@@ -21,7 +22,7 @@ class ServeThumbnailFunctionalTest extends TestCase
     public function testUnknownConverterRedirectsToHttpSourceInsteadOf500(): void
     {
         $kernel = $this->boot();
-        $response = $kernel->handle(Request::create('/thumbnail/serve/unknown?src=https://example.com/a.jpg'));
+        $response = $kernel->handle(Request::create(self::signedUrl('unknown', 'https://example.com/a.jpg')));
 
         $this->assertNotSame(Response::HTTP_INTERNAL_SERVER_ERROR, $response->getStatusCode());
         // fallback: source + an http source → redirect to the original.
@@ -43,6 +44,30 @@ class ServeThumbnailFunctionalTest extends TestCase
         $this->assertTrue($response->isSuccessful(), sprintf('Expected 2xx, got %d', $response->getStatusCode()));
 
         $kernel->shutdown();
+    }
+
+    public function testUnsignedUrlIsRefusedWithoutRedirect(): void
+    {
+        // URL signing is on by default (key = framework.secret): a client-forged src must neither
+        // be converted (disk filling) nor redirected to (open redirect).
+        $kernel = $this->boot();
+        $response = $kernel->handle(Request::create('/thumbnail/serve/unknown?src=https://example.com/a.jpg'));
+
+        $this->assertFalse($response->isRedirect(), 'An unsigned URL must not redirect to its source.');
+        $this->assertTrue($response->isSuccessful(), sprintf('Expected 2xx, got %d', $response->getStatusCode()));
+
+        $kernel->shutdown();
+    }
+
+    /**
+     * Builds a serve URL signed like the Twig function does (test kernel secret: framework.secret).
+     */
+    private static function signedUrl(string $converter, string $src): string
+    {
+        return sprintf('/thumbnail/serve/%s?%s', $converter, http_build_query([
+            'src' => $src,
+            ServeUrlSigner::PARAMETER => (new ServeUrlSigner('test_secret'))->sign($converter, $src),
+        ]));
     }
 
     private function boot(): ThumbnailTestKernel

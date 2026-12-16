@@ -3,4 +3,5 @@ services:
     MrAuGir\Thumbnail\Twig\TwigThumbnailExtension:
         arguments:
             $urlGenerator: '@router'
+            $signer: '@MrAuGir\Thumbnail\Security\ServeUrlSigner'
         tags: ['twig.extension']

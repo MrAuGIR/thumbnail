@@ -8,6 +8,7 @@ use MrAuGir\Thumbnail\Converter\Resolver\ConverterResolver;
 use MrAuGir\Thumbnail\EngineInterface;
 use MrAuGir\Thumbnail\Exception\ConverterNotFoundException;
 use MrAuGir\Thumbnail\Exception\ImageConvertException;
+use MrAuGir\Thumbnail\Security\ServeUrlSigner;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -38,7 +39,7 @@ class ServeThumbnailControllerTest extends TestCase
 
         $this->assertInstanceOf(BinaryFileResponse::class, $response);
         $this->assertSame(Response::HTTP_OK, $response->getStatusCode());
-        $this->assertSame(self::CACHE_CONTROL, $response->headers->get('Cache-Control'));
+        $this->assertLongCacheControl($response);
     }
 
     public function testSourceFallbackRedirectsToHttpSource(): void
@@ -60,7 +61,7 @@ class ServeThumbnailControllerTest extends TestCase
         $response = $controller(self::request('/var/data/local.jpg'), 'unknown');
 
         $this->assertInstanceOf(BinaryFileResponse::class, $response);
-        $this->assertSame(self::CACHE_CONTROL, $response->headers->get('Cache-Control'));
+        $this->assertLongCacheControl($response);
     }
 
     public function testPlaceholderFallbackServesConfiguredImage(): void
@@ -70,7 +71,7 @@ class ServeThumbnailControllerTest extends TestCase
         $response = $controller(self::request('https://example.com/a.jpg'), 'unknown');
 
         $this->assertInstanceOf(BinaryFileResponse::class, $response);
-        $this->assertSame(self::CACHE_CONTROL, $response->headers->get('Cache-Control'));
+        $this->assertLongCacheControl($response);
     }
 
     public function testPlaceholderFallbackDegradesToPixelWhenNoPlaceholder(): void
@@ -116,15 +117,66 @@ class ServeThumbnailControllerTest extends TestCase
         $this->assertPixel($response);
     }
 
+    public function testUnsignedOrTamperedUrlNeverReachesTheEngine(): void
+    {
+        $engine = $this->createMock(EngineInterface::class);
+        $engine->expects($this->never())->method('thumbnail');
+        $signer = new ServeUrlSigner('secret');
+        // 'source' fallback: an unsigned request must not be redirected either (no open redirect).
+        $controller = new ServeThumbnailController(
+            $this->resolverReturning($this->createMock(Converter::class)),
+            $engine,
+            null,
+            'source',
+            self::CACHE_CONTROL,
+            $signer,
+        );
+
+        $tampered = $signer->sign('cover', 'https://example.com/a.jpg');
+        foreach ([self::request('https://example.com/a.jpg?x=1'), self::request('https://example.com/a.jpg?x=1', $tampered)] as $request) {
+            $this->assertPixel($controller($request, 'cover'));
+        }
+    }
+
+    public function testSignedUrlIsServed(): void
+    {
+        $signer = new ServeUrlSigner('secret');
+        $controller = new ServeThumbnailController(
+            $this->resolverReturning($this->createMock(Converter::class)),
+            $this->engineReturning(self::PLACEHOLDER),
+            null,
+            'none',
+            self::CACHE_CONTROL,
+            $signer,
+        );
+
+        $src = 'https://example.com/a.jpg';
+        $response = $controller(self::request($src, $signer->sign('cover', $src)), 'cover');
+
+        $this->assertInstanceOf(BinaryFileResponse::class, $response);
+        $this->assertLongCacheControl($response);
+    }
+
     private function assertPixel(Response $response): void
     {
         $this->assertSame(Response::HTTP_OK, $response->getStatusCode());
         $this->assertSame('image/png', $response->headers->get('Content-Type'));
-        $this->assertSame('no-store', $response->headers->get('Cache-Control'));
+        // Symfony's header bag may append `private`: assert the directive, not the raw string.
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
         $this->assertNotSame('', (string) $response->getContent());
     }
 
-    private function controller(string $fallback, ?string $placeholder): ServeThumbnailController
+    /**
+     * The configured Cache-Control is applied (Symfony normalizes the directive order).
+     */
+    private function assertLongCacheControl(Response $response): void
+    {
+        $this->assertTrue($response->headers->hasCacheControlDirective('public'));
+        $this->assertTrue($response->headers->hasCacheControlDirective('immutable'));
+        $this->assertSame('31536000', $response->headers->getCacheControlDirective('max-age'));
+    }
+
+        private function controller(string $fallback, ?string $placeholder): ServeThumbnailController
     {
         return new ServeThumbnailController(
             $this->resolverThrowing(),
@@ -159,8 +211,13 @@ class ServeThumbnailControllerTest extends TestCase
         return $engine;
     }
 
-    private static function request(string $src): Request
+    private static function request(string $src, ?string $signature = null): Request
     {
-        return Request::create('/thumbnail/serve/cover', 'GET', '' === $src ? [] : ['src' => $src]);
+        $query = '' === $src ? [] : ['src' => $src];
+        if (null !== $signature) {
+            $query[ServeUrlSigner::PARAMETER] = $signature;
+        }
+
+        return Request::create('/thumbnail/serve/cover', 'GET', $query);
     }
 }

@@ -248,6 +248,25 @@ place d'une miniature qui pourrait réussir plus tard. L'`Engine` lui-même cont
 exceptions — le fallback est une décision de la couche présentation prise par le contrôleur, pas
 par le cœur.
 
+### URL signées (activées par défaut)
+
+Chaque `src` distincte produit un fichier en cache qui n'est jamais supprimé. Sans protection,
+un robot ou un attaquant qui fait varier l'URL (`…/a.jpg?x=1`, `?x=2`, …) remplit le disque ou
+le quota d'inodes, même avec `allowed_hosts`. La route `thumbnail_serve` n'accepte donc que les
+URL **signées** : la fonction Twig `thumbnail()` ajoute un paramètre `s` (HMAC du converter et
+de la source, clé `%kernel.secret%`). Une URL non signée ou modifiée ne déclenche **aucune
+génération ni redirection** : elle reçoit le placeholder (ou le pixel transparent).
+
+```yaml
+# config/packages/thumbnail.yaml
+thumbnail:
+    sign_urls: true              # défaut ; false uniquement si tu construis les URL sans Twig
+    secret: '%kernel.secret%'    # défaut ; changer la clé invalide les URL déjà rendues
+```
+
+Si tu génères ces URL hors Twig, utilise le service `MrAuGir\Thumbnail\Security\ServeUrlSigner`
+(`sign($converter, $src)`, à passer dans le paramètre `s`).
+
 ## Twig : la fonction `thumbnail()`
 
 Twig est une dépendance **optionnelle**. Quand `symfony/twig-bundle` est installé, le bundle

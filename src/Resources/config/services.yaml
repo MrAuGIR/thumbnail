@@ -26,6 +26,10 @@ services:
         arguments:
             $imageFileManager: '@MrAuGir\Thumbnail\ImageFileManager'
 
+    MrAuGir\Thumbnail\Security\ServeUrlSigner:
+        arguments:
+            $secret: '%thumbnail.signing_secret%'
+
     MrAuGir\Thumbnail\Action\ServeThumbnailController:
         arguments:
             $placeholder: '%thumbnail.placeholder%'
