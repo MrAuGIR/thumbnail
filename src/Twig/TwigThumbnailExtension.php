@@ -2,6 +2,7 @@
 
 namespace MrAuGir\Thumbnail\Twig;
 
+use MrAuGir\Thumbnail\Security\ServeUrlSigner;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Twig\Extension\AbstractExtension;
 use Twig\TwigFunction;
@@ -17,8 +18,13 @@ use Twig\TwigFunction;
  */
 class TwigThumbnailExtension extends AbstractExtension
 {
-    public function __construct(private readonly UrlGeneratorInterface $urlGenerator)
-    {
+    /**
+     * @param ServeUrlSigner|null $signer Adds the signature the serving controller requires; null = unsigned URLs.
+     */
+    public function __construct(
+        private readonly UrlGeneratorInterface $urlGenerator,
+        private readonly ?ServeUrlSigner $signer = null,
+    ) {
     }
 
     /**
@@ -38,9 +44,13 @@ class TwigThumbnailExtension extends AbstractExtension
      */
     public function thumbnail(string $source, string $converter): string
     {
-        return $this->urlGenerator->generate('thumbnail_serve', [
-            'converter' => $converter,
-            'src' => $source,
-        ]);
+        $parameters = ['converter' => $converter, 'src' => $source];
+
+        $signature = $this->signer?->sign($converter, $source);
+        if (null !== $signature) {
+            $parameters[ServeUrlSigner::PARAMETER] = $signature;
+        }
+
+        return $this->urlGenerator->generate('thumbnail_serve', $parameters);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace MrAuGir\Thumbnail\Tests;
 
+use MrAuGir\Thumbnail\Security\ServeUrlSigner;
 use MrAuGir\Thumbnail\Twig\TwigThumbnailExtension;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
@@ -43,10 +44,37 @@ class TwigThumbnailExtensionTest extends TestCase
         $this->assertSame('/thumbnail/serve/cover?src=', $twig->render('tpl', ['url' => '']));
     }
 
-    private function twig(UrlGeneratorInterface $urlGenerator): Environment
+    public function testSignerAddsSignatureParameter(): void
+    {
+        $signer = new ServeUrlSigner('secret');
+        $urlGenerator = $this->createMock(UrlGeneratorInterface::class);
+        $urlGenerator->expects($this->once())
+            ->method('generate')
+            ->with('thumbnail_serve', [
+                'converter' => 'cover',
+                'src' => 'https://x/y.jpg',
+                ServeUrlSigner::PARAMETER => $signer->sign('cover', 'https://x/y.jpg'),
+            ])
+            ->willReturn('/signed');
+
+        $this->assertSame('/signed', $this->twig($urlGenerator, $signer)->render('tpl', ['url' => 'https://x/y.jpg']));
+    }
+
+    public function testDisabledSignerKeepsUnsignedUrl(): void
+    {
+        $urlGenerator = $this->createMock(UrlGeneratorInterface::class);
+        $urlGenerator->expects($this->once())
+            ->method('generate')
+            ->with('thumbnail_serve', ['converter' => 'cover', 'src' => 'https://x/y.jpg'])
+            ->willReturn('/unsigned');
+
+        $this->assertSame('/unsigned', $this->twig($urlGenerator, new ServeUrlSigner(''))->render('tpl', ['url' => 'https://x/y.jpg']));
+    }
+
+    private function twig(UrlGeneratorInterface $urlGenerator, ?ServeUrlSigner $signer = null): Environment
     {
         $twig = new Environment(new ArrayLoader(['tpl' => "{{ thumbnail(url, 'cover') }}"]));
-        $twig->addExtension(new TwigThumbnailExtension($urlGenerator));
+        $twig->addExtension(new TwigThumbnailExtension($urlGenerator, $signer));
 
         return $twig;
     }

@@ -79,6 +79,16 @@ class Configuration implements ConfigurationInterface
                     ->values(['placeholder', 'source', 'none'])
                     ->defaultValue('source')
                 ->end()
+                // Signed serve URLs: only URLs rendered by the Twig function can trigger a
+                // generation, so clients cannot fill the disk by varying `src`.
+                ->booleanNode('sign_urls')
+                    ->info('Sign thumbnail_serve URLs (HMAC of converter + src) and refuse to generate for an unsigned or tampered URL. Disable only if you build serve URLs without the Twig function.')
+                    ->defaultTrue()
+                ->end()
+                ->scalarNode('secret')
+                    ->info('Key used to sign serve URLs.')
+                    ->defaultValue('%kernel.secret%')
+                ->end()
                 ->scalarNode('cache_control')
                     ->info('Cache-Control header set on a successfully served thumbnail (and on the placeholder).')
                     ->defaultValue('public, max-age=31536000, immutable')

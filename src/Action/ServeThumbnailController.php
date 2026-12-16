@@ -12,6 +12,7 @@ use MrAuGir\Thumbnail\Exception\ImageConvertException;
 use MrAuGir\Thumbnail\Exception\UnknownSourceImageException;
 use MrAuGir\Thumbnail\Exception\UnsupportedImageTypeException;
 use MrAuGir\Thumbnail\Factory\ImageFactory;
+use MrAuGir\Thumbnail\Security\ServeUrlSigner;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -30,6 +31,7 @@ class ServeThumbnailController
 
     /**
      * @param string $fallback One of: placeholder | source | none.
+     * @param ServeUrlSigner|null $signer When enabled, an unsigned/tampered URL never triggers a generation.
      */
     public function __construct(
         private readonly ConverterResolver $resolver,
@@ -37,6 +39,7 @@ class ServeThumbnailController
         private readonly ?string $placeholder,
         private readonly string $fallback,
         private readonly string $cacheControl,
+        private readonly ?ServeUrlSigner $signer = null,
     ) {
     }
 
@@ -47,6 +50,14 @@ class ServeThumbnailController
         // No source to convert: go straight to the fallback (there is nothing to redirect to).
         if ('' === $src) {
             return $this->fallback(null);
+        }
+
+        // Unsigned or tampered URL: not rendered by the application. Serve the placeholder/pixel
+        // without generating (each new src would add a file on disk) and without redirecting
+        // (that would turn the endpoint into an open redirect).
+        $signature = $request->query->get(ServeUrlSigner::PARAMETER);
+        if (null !== $this->signer && !$this->signer->verify($converter, $src, \is_string($signature) ? $signature : null)) {
+            return $this->servePlaceholderOrPixel();
         }
 
         try {

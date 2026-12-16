@@ -31,6 +31,8 @@ class ThumbnailExtension extends Extension
         $container->setParameter('thumbnail.placeholder', $config['placeholder']);
         $container->setParameter('thumbnail.fallback', $config['fallback']);
         $container->setParameter('thumbnail.cache_control', $config['cache_control']);
+        // An empty key disables signing (ServeUrlSigner accepts every request).
+        $container->setParameter('thumbnail.signing_secret', $config['sign_urls'] ? (string) $config['secret'] : '');
 
         $loader = new YamlFileLoader($container, new FileLocator(__DIR__.'/../Resources/config'));
         $loader->load('services.yaml');

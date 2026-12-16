@@ -244,6 +244,25 @@ An empty source goes straight to the fallback. Failures and redirects are sent w
 may succeed later. The `Engine` itself keeps throwing — the fallback is a
 presentation-layer decision made by the controller, not the core.
 
+### Signed URLs (enabled by default)
+
+Every distinct `src` produces a cached file that is never deleted. Unprotected, a crawler or an
+attacker varying the URL (`…/a.jpg?x=1`, `?x=2`, …) fills the disk or the inode quota, even with
+`allowed_hosts`. The `thumbnail_serve` route therefore only accepts **signed** URLs: the Twig
+`thumbnail()` function adds an `s` parameter (HMAC of the converter and the source, keyed by
+`%kernel.secret%`). An unsigned or tampered URL triggers **no generation and no redirect**: it
+gets the placeholder (or the transparent pixel).
+
+```yaml
+# config/packages/thumbnail.yaml
+thumbnail:
+    sign_urls: true              # default; false only if you build serve URLs without Twig
+    secret: '%kernel.secret%'    # default; changing it invalidates already rendered URLs
+```
+
+When building these URLs outside Twig, use the `MrAuGir\Thumbnail\Security\ServeUrlSigner`
+service (`sign($converter, $src)`, passed as the `s` parameter).
+
 ## Twig: the `thumbnail()` function
 
 Twig is an **optional** dependency. When `symfony/twig-bundle` is installed, the bundle
